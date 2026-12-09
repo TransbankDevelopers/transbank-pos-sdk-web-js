@@ -36,117 +36,124 @@ function unusedUrl() {
     });
 }
 
-async function waitFor(condition, timeoutMs = 2000) {
-    const start = Date.now();
-    while (!condition()) {
-        if (Date.now() - start > timeoutMs) {
-            throw new Error("Condition not met in time");
-        }
-        await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-}
-
-describe("TransbankPOSWebSocket.connect", () => {
-    let pos;
-    let agent;
+function useConnectionContext() {
+    const context = { pos: null, agent: null };
 
     beforeEach(() => {
-        pos = new TransbankPOSWebSocket();
-        pos.debugEnabled = false;
+        context.pos = new TransbankPOSWebSocket();
+        context.pos.debugEnabled = false;
     });
 
     afterEach(async () => {
-        await pos.disconnect().catch(() => {});
-        if (agent) {
-            await closeAgent(agent);
-            agent = null;
+        await context.pos.disconnect();
+        if (context.agent) {
+            await closeAgent(context.agent);
+            context.agent = null;
         }
     });
 
-    it("resolves with true and emits socket_connected when the agent accepts", async () => {
-        agent = await startAgent();
+    return context;
+}
+
+describe("TransbankPOSWebSocket.connect when the agent accepts", () => {
+    const context = useConnectionContext();
+
+    it("resolves with true and emits socket_connected", async () => {
+        context.agent = await startAgent();
         let connectedEvents = 0;
-        pos.on("socket_connected", () => connectedEvents++);
+        context.pos.on("socket_connected", () => connectedEvents++);
 
-        await expect(pos.connect(agent.url, fastRetries)).resolves.toBe(true);
+        await expect(context.pos.connect(context.agent.url, fastRetries)).resolves.toBe(true);
 
-        expect(pos.isConnected).toBe(true);
+        expect(context.pos.isConnected).toBe(true);
         expect(connectedEvents).toBe(1);
-    });
-
-    it("rejects and emits socket_connection_failed when the agent refuses every retry", async () => {
-        agent = await startAgent({ allowRequest: (req, callback) => callback("busy", false) });
-        let failedEvents = 0;
-        let errorEvents = 0;
-        pos.on("socket_connection_failed", () => failedEvents++);
-        pos.on("socket_connection_error", () => errorEvents++);
-
-        await expect(pos.connect(agent.url, fastRetries)).rejects.toBeInstanceOf(Error);
-
-        expect(failedEvents).toBe(1);
-        expect(errorEvents).toBeGreaterThan(0);
-        expect(pos.isConnected).toBe(false);
     });
 
     it("resolves with true when the agent frees a slot while the SDK retries", async () => {
         let attempts = 0;
-        agent = await startAgent({
+        context.agent = await startAgent({
             allowRequest: (req, callback) => {
                 attempts++;
                 callback(null, attempts > 1);
             }
         });
 
-        await expect(pos.connect(agent.url, fastRetries)).resolves.toBe(true);
+        await expect(context.pos.connect(context.agent.url, fastRetries)).resolves.toBe(true);
 
         expect(attempts).toBeGreaterThan(1);
-        expect(pos.isConnected).toBe(true);
+        expect(context.pos.isConnected).toBe(true);
+    });
+});
+
+describe("TransbankPOSWebSocket.connect when the connection fails", () => {
+    const context = useConnectionContext();
+
+    it("rejects and emits socket_connection_failed when the agent refuses every retry", async () => {
+        context.agent = await startAgent({ allowRequest: (req, callback) => callback("busy", false) });
+        let failedEvents = 0;
+        let errorEvents = 0;
+        context.pos.on("socket_connection_failed", () => failedEvents++);
+        context.pos.on("socket_connection_error", () => errorEvents++);
+
+        await expect(context.pos.connect(context.agent.url, fastRetries)).rejects.toBeInstanceOf(Error);
+
+        expect(failedEvents).toBe(1);
+        expect(errorEvents).toBeGreaterThan(0);
+        expect(context.pos.isConnected).toBe(false);
     });
 
-    it("rejects immediately when the agent rejects the connection without allowing retries", async () => {
-        agent = await startAgent();
-        agent.io.use((socket, next) => next(new Error("not allowed")));
+    it("rejects immediately when the agent rejects without allowing retries", async () => {
+        context.agent = await startAgent();
+        context.agent.io.use((socket, next) => next(new Error("not allowed")));
         let failedEvents = 0;
-        pos.on("socket_connection_failed", () => failedEvents++);
+        context.pos.on("socket_connection_failed", () => failedEvents++);
 
-        await expect(pos.connect(agent.url, fastRetries)).rejects.toThrow("not allowed");
+        await expect(context.pos.connect(context.agent.url, fastRetries)).rejects.toThrow("not allowed");
 
         expect(failedEvents).toBe(0);
-        expect(pos.isConnected).toBe(false);
+        expect(context.pos.isConnected).toBe(false);
     });
 
     it("rejects when the agent is not running", async () => {
         const url = await unusedUrl();
 
-        await expect(pos.connect(url, fastRetries)).rejects.toBeInstanceOf(Error);
+        await expect(context.pos.connect(url, fastRetries)).rejects.toBeInstanceOf(Error);
 
-        expect(pos.isConnected).toBe(false);
+        expect(context.pos.isConnected).toBe(false);
     });
 
     it("rejects when reconnection is disabled and the agent is not running", async () => {
         const url = await unusedUrl();
 
-        await expect(pos.connect(url, { ...fastRetries, reconnection: false })).rejects.toBeInstanceOf(Error);
+        await expect(context.pos.connect(url, { ...fastRetries, reconnection: false })).rejects.toBeInstanceOf(Error);
     });
+});
+
+describe("TransbankPOSWebSocket.connect called repeatedly", () => {
+    const context = useConnectionContext();
 
     it("keeps a single open socket when connect is called twice without disconnect", async () => {
-        agent = await startAgent();
+        context.agent = await startAgent();
+        const serverSockets = [];
+        context.agent.io.on("connection", (socket) => serverSockets.push(socket));
 
-        await pos.connect(agent.url, fastRetries);
-        const firstSocket = pos.getSocket();
-        await pos.connect(agent.url, fastRetries);
+        await context.pos.connect(context.agent.url, fastRetries);
+        const firstSocket = context.pos.getSocket();
+        const firstServerSocketClosed = new Promise((resolve) => serverSockets[0].once("disconnect", resolve));
+        await context.pos.connect(context.agent.url, fastRetries);
+        await firstServerSocketClosed;
 
-        expect(pos.getSocket()).not.toBe(firstSocket);
+        expect(context.pos.getSocket()).not.toBe(firstSocket);
         expect(firstSocket.connected).toBe(false);
-        await waitFor(() => agent.io.of("/").sockets.size === 1);
-        expect(pos.isConnected).toBe(true);
+        expect(context.agent.io.of("/").sockets.size).toBe(1);
+        expect(context.pos.isConnected).toBe(true);
     });
 
     it("rejects a pending connect when disconnect is called before the connection is established", async () => {
-        agent = await startAgent({ allowRequest: (req, callback) => callback("busy", false) });
-        const pending = pos.connect(agent.url, { ...fastRetries, reconnectionAttempts: 100 });
+        context.agent = await startAgent({ allowRequest: (req, callback) => callback("busy", false) });
+        const pending = context.pos.connect(context.agent.url, { ...fastRetries, reconnectionAttempts: 100 });
 
-        await pos.disconnect();
+        await context.pos.disconnect();
 
         await expect(pending).rejects.toBeInstanceOf(Error);
     });
