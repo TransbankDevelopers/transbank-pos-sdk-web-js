@@ -8,6 +8,7 @@ export type AgentConnectionOptions = {
     reconnectionDelay?: number;
     reconnectionDelayMax?: number;
     autoConnect?: boolean;
+    connectTimeout?: number;
 }
 
 export class TransbankPOSWebSocket extends EventEmitter {

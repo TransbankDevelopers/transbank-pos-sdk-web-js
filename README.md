@@ -27,12 +27,11 @@ El siguiente ejemplo permite realizar una venta por $1500.
 import POS from 'transbank-pos-sdk-web';
 
 let port = 'COM2'; //Se puede usar POS.getPorts(); para obtener esta info.
-POS.connect(ports).then(() => {
-    alert('POS conectado');
-    
-    POS.doSale(1500); //Iniciar venta por $1.500. También devuelve promesa
-
-})
+POS.connect()
+    .then(() => POS.openPort(port))
+    .then(() => POS.doSale(1500, 'A12345')) //Iniciar venta por $1.500. El ticket debe tener entre 1 y 6 caracteres
+    .then((result) => console.log('resultado venta: ', result))
+    .catch((error) => console.error(error));
 ```
 
 ### Incrustando un tag script
@@ -46,7 +45,7 @@ Si no usas NPM
       var portName = 'COM1'; // ó /dev/cu.usbmodem0123456789ABCD1, etc
       Transbank.POS.openPort(portName).then(function(ports) {
           console.log('Puerto conectado correctamente')
-          Transbank.POS.doSale(1500, 'ticket1234124').then(function(result) {
+          Transbank.POS.doSale(1500, 'A12345').then(function(result) {
               console.log('resultado venta: ', result)
           });
       });
@@ -65,7 +64,30 @@ Para conectarse con el [Agente Web](https://github.com/TransbankDevelopers/trans
 
 Al llamar a `connect()` sin parámetros, el SDK se conecta a `http://localhost:8090`. Si el agente escucha en otra dirección, puedes indicarla como primer parámetro: `POS.connect('http://localhost:9000')`.
 
-Si el agente rechaza el origen o no está disponible, la conexión falla y el SDK emite el evento `socket_connection_error`. Cuando se agotan los reintentos de conexión, emite el evento `socket_connection_failed`.
+`connect()` devuelve una promesa que refleja el resultado real de la conexión:
+
+- Se resuelve con `true` cuando el socket se conecta con el agente, aunque lo logre después de algunos reintentos.
+- Se rechaza con un error cuando la conexión falla en forma definitiva: se agotan los reintentos (por ejemplo, porque el agente no está en ejecución o no tiene cupo para nuevas conexiones) o el agente rechaza la conexión sin permitir reintentos.
+- Se rechaza también si se llama a `disconnect()` antes de que la conexión se establezca.
+- Si se vuelve a llamar a `connect()` antes de que la conexión se establezca, la llamada anterior no se rechaza: se resuelve o se rechaza con el resultado de la conexión más reciente.
+
+Con las opciones por defecto, el SDK reintenta la conexión 10 veces, por lo que si el agente no está en ejecución `connect()` tarda alrededor de 40 segundos en rechazarse. Para acotar esa espera, indica `connectTimeout` en milisegundos: si la conexión no se establece en ese plazo, `connect()` se rechaza y el SDK deja de reintentar.
+
+```javascript
+POS.connect('http://localhost:8090', {
+    reconnection: true,
+    reconnectionAttempts: 10,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 5000,
+    connectTimeout: 10000
+}).catch((error) => console.error('No se pudo establecer la conexión', error));
+```
+
+Las opciones que pases reemplazan por completo a las opciones por defecto, por eso el ejemplo repite los valores de reintento junto con `connectTimeout`.
+
+Si ya existe una conexión, `connect()` la cierra antes de crear una nueva, de modo que siempre queda un solo socket abierto contra el agente.
+
+Cada intento fallido emite el evento `socket_connection_error`. Cuando se agotan los reintentos de conexión, emite el evento `socket_connection_failed`.
 
 ```javascript
 POS.on('socket_connection_error', (error) => {
@@ -76,8 +98,12 @@ POS.on('socket_connection_failed', () => {
     console.error('Se agotaron los intentos de conexión con el Agente Web');
 });
 
-POS.connect();
+POS.connect()
+    .then(() => console.log('Conectado al Agente Web'))
+    .catch((error) => console.error('No se pudo establecer la conexión', error));
 ```
+
+Maneja siempre el rechazo de `connect()`; de lo contrario, el navegador reportará una promesa rechazada sin capturar.
 
 Si el software de caja se sirve por HTTPS, el navegador debe permitir la conexión a `http://localhost`. Algunos navegadores, como Chrome y Edge, pueden pedir al usuario permiso para acceder a la red local; en ese caso el usuario debe permitirlo.
 
