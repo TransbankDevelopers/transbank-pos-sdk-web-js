@@ -18,6 +18,7 @@ export class TransbankPOSWebSocket extends EventEmitter {
         this.debugEnabled = true
         this.timeout = 120000
         this.socket = null
+        this.rejectPendingConnection = null
     }
 
     debug(...args) {
@@ -31,43 +32,94 @@ export class TransbankPOSWebSocket extends EventEmitter {
     }
 
     async connect(socketIoUrl = "http://localhost:8090", options = this.defaultConnectionOptions) {
-        this.socket = io(socketIoUrl, options)
+        this.closeSocket()
 
-        this.socket.on("connect", () => {
+        const socket = io(socketIoUrl, options)
+        this.socket = socket
+
+        const connection = new Promise((resolve, reject) => {
+            let lastError = null
+
+            const settle = () => {
+                socket.off("connect", onConnect)
+                socket.off("connect_error", onConnectError)
+                socket.io.off("reconnect_failed", onReconnectFailed)
+                if (this.rejectPendingConnection === rejectOnClose) {
+                    this.rejectPendingConnection = null
+                }
+            }
+
+            const onConnect = () => {
+                settle()
+                resolve(true)
+            }
+
+            const onConnectError = (error) => {
+                lastError = error
+                if (!socket.active || !socket.io.reconnection()) {
+                    settle()
+                    reject(error)
+                }
+            }
+
+            const onReconnectFailed = () => {
+                settle()
+                reject(new Error("No fue posible conectarse con el Agente Web POS: se agotaron los reintentos", { cause: lastError }))
+            }
+
+            const rejectOnClose = () => {
+                settle()
+                reject(new Error("La conexión con el Agente Web POS se cerró antes de establecerse"))
+            }
+
+            socket.on("connect", onConnect)
+            socket.on("connect_error", onConnectError)
+            socket.io.on("reconnect_failed", onReconnectFailed)
+            this.rejectPendingConnection = rejectOnClose
+        })
+
+        socket.on("connect", () => {
             this.isConnected = true;
             this.emit('socket_connected');
         });
 
-        this.socket.on("disconnect", (reason) => {
+        socket.on("disconnect", (reason) => {
             this.isConnected = false;
             this.emit('socket_disconnected');
         });
 
-        this.socket.on("connect_error", (error) => {
+        socket.on("connect_error", (error) => {
             this.emit('socket_connection_error', error);
         });
 
-        this.socket.on("reconnect_failed", (error) => {
-            this.emit('socket_connection_failed', error);
+        socket.io.on("reconnect_failed", () => {
+            this.emit('socket_connection_failed');
         });
 
-        this.socket.on('event.port_opened', (port) => {
+        socket.on('event.port_opened', (port) => {
             this.emit('port_opened', port);
         })
 
-        this.socket.on('event.port_closed', () => {
+        socket.on('event.port_closed', () => {
             this.emit('port_closed');
-        }) 
+        })
 
-        return true;
+        return connection;
     }
 
-    async disconnect() {
-        if (this.socket!==null) {
+    closeSocket() {
+        if (this.socket !== null) {
             this.socket.close()
             this.socket = null
         }
+        if (this.rejectPendingConnection) {
+            this.rejectPendingConnection()
+        }
         this.isConnected = false
+    }
+
+    async disconnect() {
+        this.closeSocket()
         return true;
     }
 
