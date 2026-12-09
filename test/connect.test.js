@@ -180,3 +180,34 @@ describe("TransbankPOSWebSocket.connect called repeatedly", () => {
         await expect(pending).rejects.toBeInstanceOf(Error);
     });
 });
+
+describe("TransbankPOSWebSocket.connect with connectTimeout", () => {
+    const context = useConnectionContext();
+    const manyRetries = { ...fastRetries, reconnectionAttempts: 1000 };
+
+    it("rejects and closes the socket when the agent does not accept before the timeout", async () => {
+        const url = await unusedUrl();
+        const start = Date.now();
+
+        await expect(context.pos.connect(url, { ...manyRetries, connectTimeout: 100 })).rejects.toThrow("100 ms");
+
+        expect(Date.now() - start).toBeLessThan(1000);
+        expect(context.pos.getSocket()).toBeNull();
+        expect(context.pos.isConnected).toBe(false);
+    });
+
+    it("resolves with true when the agent accepts before the timeout", async () => {
+        context.agent = await startAgent();
+
+        await expect(context.pos.connect(context.agent.url, { ...fastRetries, connectTimeout: 1000 })).resolves.toBe(true);
+
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        expect(context.pos.isConnected).toBe(true);
+    });
+
+    it.each([0, -1, "1000", Number.NaN, Number.POSITIVE_INFINITY])("rejects with a TypeError when connectTimeout is %s", async (connectTimeout) => {
+        await expect(context.pos.connect("http://127.0.0.1:1", { ...fastRetries, connectTimeout })).rejects.toBeInstanceOf(TypeError);
+
+        expect(context.pos.getSocket()).toBeNull();
+    });
+});

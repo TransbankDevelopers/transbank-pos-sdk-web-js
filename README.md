@@ -72,6 +72,20 @@ Al llamar a `connect()` sin parámetros, el SDK se conecta a `http://localhost:8
 - Se rechaza también si se llama a `disconnect()` antes de que la conexión se establezca.
 - Si se vuelve a llamar a `connect()` antes de que la conexión se establezca, la llamada anterior no se rechaza: se resuelve o se rechaza con el resultado de la conexión más reciente.
 
+Con las opciones por defecto, el SDK reintenta la conexión 10 veces, por lo que si el agente no está en ejecución `connect()` tarda alrededor de 40 segundos en rechazarse. Para acotar esa espera, indica `connectTimeout` en milisegundos: si la conexión no se establece en ese plazo, `connect()` se rechaza y el SDK deja de reintentar.
+
+```javascript
+POS.connect('http://localhost:8090', {
+    reconnection: true,
+    reconnectionAttempts: 10,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 5000,
+    connectTimeout: 10000
+}).catch((error) => console.error('No se pudo establecer la conexión', error));
+```
+
+Las opciones que pases reemplazan por completo a las opciones por defecto, por eso el ejemplo repite los valores de reintento junto con `connectTimeout`.
+
 Si ya existe una conexión, `connect()` la cierra antes de crear una nueva, de modo que siempre queda un solo socket abierto contra el agente.
 
 Cada intento fallido emite el evento `socket_connection_error`. Cuando se agotan los reintentos de conexión, emite el evento `socket_connection_failed`.

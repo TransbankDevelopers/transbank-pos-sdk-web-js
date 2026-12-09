@@ -32,16 +32,22 @@ export class TransbankPOSWebSocket extends EventEmitter {
     }
 
     async connect(socketIoUrl = "http://localhost:8090", options = this.defaultConnectionOptions) {
+        const { connectTimeout, ...socketOptions } = options
+
+        if (connectTimeout !== undefined && !(Number.isFinite(connectTimeout) && connectTimeout > 0)) {
+            throw new TypeError("connectTimeout debe ser un número mayor a 0")
+        }
+
         const superseded = this.pendingConnection
         if (superseded) {
             superseded.settle()
         }
         this.closeSocket()
 
-        const socket = io(socketIoUrl, options)
+        const socket = io(socketIoUrl, socketOptions)
         this.socket = socket
 
-        const connection = this.waitForConnection(socket)
+        const connection = this.waitForConnection(socket, connectTimeout)
         this.bindSocketEvents(socket)
 
         if (superseded) {
@@ -51,14 +57,16 @@ export class TransbankPOSWebSocket extends EventEmitter {
         return connection;
     }
 
-    waitForConnection(socket) {
+    waitForConnection(socket, connectTimeout) {
         return new Promise((resolve, reject) => {
             let lastError = null
+            let timer = null
 
             const settle = () => {
                 socket.off("connect", onConnect)
                 socket.off("connect_error", onConnectError)
                 socket.io.off("reconnect_failed", onReconnectFailed)
+                clearTimeout(timer)
                 if (this.pendingConnection === pending) {
                     this.pendingConnection = null
                 }
@@ -85,6 +93,12 @@ export class TransbankPOSWebSocket extends EventEmitter {
                 fail(new Error("No fue posible conectarse con el Agente Web POS: se agotaron los reintentos", { cause: lastError }))
             }
 
+            const onTimeout = () => {
+                settle()
+                this.closeSocket()
+                reject(new Error(`No fue posible conectarse con el Agente Web POS en ${connectTimeout} ms`, { cause: lastError }))
+            }
+
             const pending = {
                 settle,
                 resolve,
@@ -95,6 +109,9 @@ export class TransbankPOSWebSocket extends EventEmitter {
             socket.on("connect", onConnect)
             socket.on("connect_error", onConnectError)
             socket.io.on("reconnect_failed", onReconnectFailed)
+            if (connectTimeout !== undefined) {
+                timer = setTimeout(onTimeout, connectTimeout)
+            }
             this.pendingConnection = pending
         })
     }
