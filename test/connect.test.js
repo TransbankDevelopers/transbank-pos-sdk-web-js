@@ -149,6 +149,28 @@ describe("TransbankPOSWebSocket.connect called repeatedly", () => {
         expect(context.pos.isConnected).toBe(true);
     });
 
+    it("resolves a superseded pending connect with the result of the latest connect", async () => {
+        context.agent = await startAgent();
+
+        const first = context.pos.connect(context.agent.url, fastRetries);
+        const second = context.pos.connect(context.agent.url, fastRetries);
+
+        await expect(first).resolves.toBe(true);
+        await expect(second).resolves.toBe(true);
+        expect(context.pos.isConnected).toBe(true);
+    });
+
+    it("rejects a superseded pending connect when the latest connect fails", async () => {
+        context.agent = await startAgent();
+        const url = await unusedUrl();
+
+        const first = context.pos.connect(context.agent.url, fastRetries);
+        const second = context.pos.connect(url, fastRetries);
+
+        await expect(first).rejects.toBeInstanceOf(Error);
+        await expect(second).rejects.toBeInstanceOf(Error);
+    });
+
     it("rejects a pending connect when disconnect is called before the connection is established", async () => {
         context.agent = await startAgent({ allowRequest: (req, callback) => callback("busy", false) });
         const pending = context.pos.connect(context.agent.url, { ...fastRetries, reconnectionAttempts: 100 });

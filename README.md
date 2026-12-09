@@ -69,7 +69,8 @@ Al llamar a `connect()` sin parámetros, el SDK se conecta a `http://localhost:8
 
 - Se resuelve con `true` cuando el socket se conecta con el agente, aunque lo logre después de algunos reintentos.
 - Se rechaza con un error cuando la conexión falla en forma definitiva: se agotan los reintentos (por ejemplo, porque el agente no está en ejecución o no tiene cupo para nuevas conexiones) o el agente rechaza la conexión sin permitir reintentos.
-- Se rechaza también si se llama a `disconnect()` o a `connect()` antes de que la conexión se establezca.
+- Se rechaza también si se llama a `disconnect()` antes de que la conexión se establezca.
+- Si se vuelve a llamar a `connect()` antes de que la conexión se establezca, la llamada anterior no se rechaza: se resuelve o se rechaza con el resultado de la conexión más reciente.
 
 Si ya existe una conexión, `connect()` la cierra antes de crear una nueva, de modo que siempre queda un solo socket abierto contra el agente.
 
