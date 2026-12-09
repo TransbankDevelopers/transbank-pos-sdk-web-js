@@ -8,6 +8,9 @@
   <title>Demo</title>
   <script src="./dist/pos.js"></script>
   <script>
+      Transbank.POS.on('socket_connection_error', function(error) {
+          console.error('No fue posible conectar con el Agente Web. Verifica que esté en este equipo y que el origen ' + window.location.origin + ' esté permitido en el agente.', error)
+      });
       Transbank.POS.connect().then(function() {
           console.log('Conectado al cliente')
           Transbank.POS.getPorts().then(function(ports){

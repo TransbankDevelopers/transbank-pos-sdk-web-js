@@ -57,6 +57,30 @@ Nota que la URL https://unpkg.com/transbank-pos-sdk-web@5/dist/pos.js cargará l
 En caso de que quieras definir manualmente la versión instalada, puedes cambiar el `@5` por algo como `@5.0.0`
 En caso de querer la última versión usar la URL https://unpkg.com/transbank-pos-sdk-web/dist/pos.js
 
+### Conexión con el Agente Web
+Para conectarse con el [Agente Web](https://github.com/TransbankDevelopers/transbank-pos-sdk-web-agent2), se deben cumplir estos requisitos:
+
+- El agente debe estar instalado y en ejecución en el mismo equipo donde se abre el software de caja. El agente solo acepta conexiones locales.
+- El origen del software de caja (protocolo, dominio y puerto, por ejemplo `https://caja.mi-comercio.cl`) debe estar en la lista de orígenes permitidos del agente.
+
+Al llamar a `connect()` sin parámetros, el SDK se conecta a `http://localhost:8090`. Si el agente escucha en otra dirección, puedes indicarla como primer parámetro: `POS.connect('http://localhost:9000')`.
+
+Si el agente rechaza el origen o no está disponible, la conexión falla y el SDK emite el evento `socket_connection_error`. Cuando se agotan los reintentos de conexión, emite el evento `socket_connection_failed`.
+
+```javascript
+POS.on('socket_connection_error', (error) => {
+    console.error('No fue posible conectar con el Agente Web', error);
+});
+
+POS.on('socket_connection_failed', () => {
+    console.error('Se agotaron los intentos de conexión con el Agente Web');
+});
+
+POS.connect();
+```
+
+Si el software de caja se sirve por HTTPS, el navegador debe permitir la conexión a `http://localhost`. Algunos navegadores, como Chrome y Edge, pueden pedir al usuario permiso para acceder a la red local; en ese caso el usuario debe permitirlo.
+
 ## Documentación 
 
 Puedes encontrar toda la documentación de cómo usar este SDK en el sitio https://www.transbankdevelopers.cl.

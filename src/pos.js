@@ -30,7 +30,7 @@ export class TransbankPOSWebSocket extends EventEmitter {
         return this.socket;
     }
 
-    async connect(socketIoUrl = "https://localhost:8090", options = this.defaultConnectionOptions) {
+    async connect(socketIoUrl = "http://localhost:8090", options = this.defaultConnectionOptions) {
         this.socket = io(socketIoUrl, options)
 
         this.socket.on("connect", () => {
