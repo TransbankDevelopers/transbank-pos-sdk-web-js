@@ -27,12 +27,11 @@ El siguiente ejemplo permite realizar una venta por $1500.
 import POS from 'transbank-pos-sdk-web';
 
 let port = 'COM2'; //Se puede usar POS.getPorts(); para obtener esta info.
-POS.connect(ports).then(() => {
-    alert('POS conectado');
-    
-    POS.doSale(1500); //Iniciar venta por $1.500. También devuelve promesa
-
-})
+POS.connect()
+    .then(() => POS.openPort(port))
+    .then(() => POS.doSale(1500, 'A12345')) //Iniciar venta por $1.500. El ticket debe tener entre 1 y 6 caracteres
+    .then((result) => console.log('resultado venta: ', result))
+    .catch((error) => console.error(error));
 ```
 
 ### Incrustando un tag script
@@ -46,7 +45,7 @@ Si no usas NPM
       var portName = 'COM1'; // ó /dev/cu.usbmodem0123456789ABCD1, etc
       Transbank.POS.openPort(portName).then(function(ports) {
           console.log('Puerto conectado correctamente')
-          Transbank.POS.doSale(1500, 'ticket1234124').then(function(result) {
+          Transbank.POS.doSale(1500, 'A12345').then(function(result) {
               console.log('resultado venta: ', result)
           });
       });
